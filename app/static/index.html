@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cachegate dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1l7 7-7 7-7-7z' fill='%23338ced'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="viz-root">
+  <header class="topbar">
+    <div class="brand"><span class="logo">◆</span> Cachegate</div>
+    <div class="topbar-right">
+      <span id="whoami" class="muted"></span>
+      <select id="range" aria-label="Date range">
+        <option value="1">Today</option>
+        <option value="7" selected>Last 7 days</option>
+        <option value="30">Last 30 days</option>
+      </select>
+      <button id="theme" class="ghost" title="Toggle light/dark theme">Theme</button>
+      <button id="logout" class="ghost hidden">Sign out</button>
+    </div>
+  </header>
+
+  <!-- login -->
+  <section id="login" class="card login">
+    <h1>Sign in</h1>
+    <p class="muted">Paste a tenant API key (<code>cg_…</code>) to see your usage, or the admin key to manage tenants.</p>
+    <form id="login-form">
+      <input id="key" type="password" placeholder="cg_… or admin key" autocomplete="off" required>
+      <button type="submit">Open dashboard</button>
+    </form>
+    <p id="login-error" class="error"></p>
+  </section>
+
+  <main id="app" class="hidden">
+    <section class="kpis" id="kpis"></section>
+
+    <section class="grid2">
+      <div class="card">
+        <div class="card-head">
+          <h2>Requests by cache outcome</h2>
+          <div class="legend" id="legend-req"></div>
+        </div>
+        <div class="chart" id="chart-req"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Spend vs. saved by cache (USD)</h2>
+          <div class="legend" id="legend-cost"></div>
+        </div>
+        <div class="chart" id="chart-cost"></div>
+      </div>
+    </section>
+    <details class="card table-view">
+      <summary>View daily data as a table</summary>
+      <div id="daily-table"></div>
+    </details>
+
+    <section class="grid2">
+      <div class="card" id="playground">
+        <h2>Playground</h2>
+        <p class="muted small" id="pg-hint">Send a prompt through the gateway. Send it twice, or reword it, to see the cache work.</p>
+        <form id="pg-form">
+          <div class="row">
+            <select id="pg-model"></select>
+            <label class="check"><input type="checkbox" id="pg-stream"> stream</label>
+            <label class="check"><input type="checkbox" id="pg-nocache"> skip cache</label>
+          </div>
+          <textarea id="pg-prompt" rows="3">What is the capital of France?</textarea>
+          <button type="submit" id="pg-send">Send</button>
+        </form>
+        <div id="pg-out" class="pg-out hidden">
+          <div class="pg-meta" id="pg-meta"></div>
+          <pre id="pg-text"></pre>
+        </div>
+      </div>
+
+      <div class="card" id="tenants-card">
+        <h2>Tenants</h2>
+        <form id="tenant-form" class="row">
+          <input id="t-name" placeholder="Tenant name" required>
+          <input id="t-rpm" type="number" min="1" placeholder="RPM" style="width:6rem">
+          <button type="submit">Create</button>
+        </form>
+        <div id="new-key" class="new-key hidden"></div>
+        <div id="tenants"></div>
+      </div>
+
+      <div class="card" id="quota-card">
+        <h2>Limits</h2>
+        <div id="quota"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Recent requests</h2>
+      <div class="table-wrap"><table id="events"></table></div>
+    </section>
+  </main>
+  <footer class="muted small">Cachegate · <a href="/docs">API docs</a> · <a href="/metrics">metrics</a></footer>
+  <div id="tooltip" class="tooltip hidden" role="tooltip"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

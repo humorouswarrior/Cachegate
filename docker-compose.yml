@@ -1,0 +1,36 @@
+# Cachegate: gateway + Redis 8 (which ships the query engine used for vector search).
+#   cp .env.example .env   # set ADMIN_API_KEY, and optionally provider keys
+#   docker compose up -d --build
+services:
+  gateway:
+    build: .
+    image: cachegate:latest
+    ports:
+      - "${GATEWAY_PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      # Compose reads these from your shell or from .env; the gateway refuses to start without an admin key.
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?Set ADMIN_API_KEY in .env (see .env.example)}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-800}
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  redis:
+    image: redis:8
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "${REDIS_MAXMEMORY:-512mb}", "--maxmemory-policy", "volatile-lru"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  redis-data:
