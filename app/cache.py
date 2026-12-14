@@ -50,6 +50,7 @@ def _params(req: ChatCompletionRequest) -> dict:
         "top_p": req.top_p,
         "max_tokens": req.output_limit,
         "stop": req.stop,
+        "reasoning": [req.reasoning_effort, req.chat_template_kwargs],
     }
 
 

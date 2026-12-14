@@ -2,16 +2,16 @@
 
 **An OpenAI-compatible LLM gateway that cuts AI API costs with semantic caching on Redis.**
 
-Point any OpenAI SDK at Cachegate instead of `api.openai.com`. Each customer (tenant) gets its own API key, rate limits and a token budget. Every request is metered in dollars. When a prompt is the same as, or close in meaning to, one the gateway has already answered, the cached answer comes back in a few milliseconds and the upstream call costs nothing.
+Point any OpenAI SDK at Cachegate instead of `api.openai.com`. Behind it can be OpenAI, Anthropic, any hosted OpenAI-compatible API, or **open-source models on your own hardware** (Ollama, llama.cpp, vLLM, LM Studio), with no API keys at all. Each customer (tenant) gets its own API key, rate limits and a token budget. Every request is metered in dollars. When a prompt is the same as, or close in meaning to, one the gateway has already answered, the cached answer comes back in a few milliseconds and the upstream call costs nothing.
 
 ![Tenant dashboard](docs/dashboard-dark.png)
 
 ```
               ┌──────────────────────── Cachegate (FastAPI) ────────────────────────┐
- OpenAI SDK   │  auth ─► rate limit ─► token quota ─► exact cache ─► semantic cache │   OpenAI / Groq /
- curl, apps ──┼─►  (API key)  (Lua sliding    (daily        (SHA-256)    (KNN over   ├──► OpenRouter / vLLM
-              │               window)         budget)                    embeddings) │   Anthropic Claude
-              │                         ▲ miss: call provider, meter cost, store ▲  │   or the mock provider
+ OpenAI SDK   │  auth ─► rate limit ─► token quota ─► exact cache ─► semantic cache │   Open-source: Ollama,
+ curl, apps ──┼─►  (API key)  (Lua sliding    (daily        (SHA-256)    (KNN over   ├──► llama.cpp, vLLM, LM Studio
+              │               window)         budget)                    embeddings) │   Hosted: OpenAI, Groq,
+              │                         ▲ miss: call provider, meter cost, store ▲  │   OpenRouter, Anthropic; mock
               └──────────────────────────────────┬──────────────────────────────────┘
                                                  │
                       Redis 8: hashes · sorted sets · Lua · streams · vector index (HNSW)
@@ -27,14 +27,15 @@ Point any OpenAI SDK at Cachegate instead of `api.openai.com`. Each customer (te
 | **Multi-tenant** | Tenants and API keys live in Redis. Only SHA-256 digests of keys are stored, keys can be revoked, and each tenant can have several. |
 | **Distributed rate limiting** | A sliding-window log in a sorted set, updated by an atomic **Lua script** that uses the Redis server clock. The limit holds across any number of gateway replicas. There is also a per-tenant daily token quota. |
 | **Usage metering** | Per-tenant, per-day counters for requests, tokens, **USD spend**, **USD saved**, latency and cache hits, plus a capped **Redis Stream** of request events. |
-| **Providers** | A built-in **mock** provider (offline, deterministic, with simulated latency), **any OpenAI-compatible API**, and **Anthropic Claude** through the official SDK. Routing is by model name or `provider/model`. |
+| **Providers** | **Open-source models on your own server** (Ollama, llama.cpp, vLLM, LM Studio: no key, models discovered automatically), **any hosted OpenAI-compatible API**, **Anthropic Claude** through the official SDK, and a built-in **mock** (offline, deterministic, with simulated latency). Routing is by model name or `provider/model`. |
+| **Embeddings, your choice** | Offline lexical hashing (no model at all), an **open-source embedding model** on your own server (`nomic-embed-text`, `mxbai-embed-large`, `bge-m3`…), or OpenAI's. |
 | **Dashboard** | A dependency-free web UI with KPIs, a chart of cache outcomes, spend vs. saved, a live request log, a playground and tenant admin. |
 | **Ops-ready** | `/healthz`, `/readyz`, Prometheus `/metrics`, Docker healthchecks, a non-root container, and AOF persistence. |
 
 ## Quick start (about 1 minute, no API keys needed)
 
 ```bash
-git clone https://github.com/<you>/cachegate && cd cachegate
+git clone https://github.com/humorouswarrior/Cachegate && cd Cachegate
 cp .env.example .env          # then set ADMIN_API_KEY to a long random string
 docker compose up -d --build --wait
 ```
@@ -65,7 +66,78 @@ for prompt in ["What is the capital of France?",       # MISS: goes to the provi
 
 Then open **http://localhost:8000/dashboard/** and sign in with the tenant key (your own usage) or the admin key (every tenant). Run `python3 scripts/demo_traffic.py --admin-key $ADMIN_API_KEY` to fill the dashboard with realistic traffic. Interactive API docs are at **/docs**.
 
-## Using real models
+For what teams use it for (support bots, internal assistants, SaaS billing, private deployments, CI), with the configuration for each, see **[docs/USE_CASES.md](docs/USE_CASES.md)**.
+
+## Where to run it: three profiles
+
+The same code runs everywhere; a profile is just which models sit behind the gateway.
+
+| Profile | Models | Semantic cache | Start it |
+|---|---|---|---|
+| **Your machine, with llama.cpp** | the open-source models your `llama-server` already serves, on your GPU | `nomic-embed-text` in a small CPU container | `docker compose -f docker-compose.yml -f docker-compose.llamacpp.yml up -d --build --wait` |
+| **Your machine, with Ollama** | `llama3.2:3b` or any Ollama model, pulled automatically | `nomic-embed-text` in Ollama | `docker compose -f docker-compose.yml -f docker-compose.ollama.yml up -d --build --wait` |
+| **Hosted, on a server without a GPU** | open-weight models through a hosted OpenAI-compatible API (Groq's free tier, OpenRouter, Together…) | built-in offline embeddings | `cp .env.hosted.example .env`, fill it in, `docker compose up -d --build --wait` |
+
+To make a profile the default on a machine, put it in that machine's `.env`, e.g. `COMPOSE_FILE=docker-compose.yml:docker-compose.llamacpp.yml`; a plain `docker compose up` then uses it. Measured memory: gateway about 110 MB, Redis about 12 MB, the embedding container about 30 MB, so the hosted profile fits a 1 GB VM.
+
+## Open-source models (no API keys)
+
+Cachegate works with open-source models running on your own machine or server. Nothing leaves your network, and every cache hit saves GPU time instead of money.
+
+**One command, with Ollama** (gateway, Redis and Ollama; the models are pulled on first start):
+
+```bash
+cp .env.example .env          # set ADMIN_API_KEY
+docker compose -f docker-compose.yml -f docker-compose.ollama.yml up -d --build --wait
+```
+
+It uses `llama3.2:3b` for chat and `nomic-embed-text` for the semantic cache. Choose others with `OLLAMA_CHAT_MODEL=qwen2.5:7b` or `OLLAMA_EMBED_MODEL=mxbai-embed-large`. Then call any model the server has, by its own name:
+
+```python
+client = OpenAI(api_key="cg_...", base_url="http://localhost:8000/v1")
+client.chat.completions.create(model="llama3.2:3b", messages=[{"role": "user", "content": "What is Redis?"}])
+```
+
+That stack runs Ollama on the CPU. For a GPU, run Ollama on the host (or add a GPU reservation to the `ollama` service) and point the gateway at it.
+
+**Any server you already run.** Set these in `.env`:
+
+| Server | `LOCAL_BASE_URL` | Embeddings |
+|---|---|---|
+| Ollama | `http://localhost:11434/v1` | same server: `ollama pull nomic-embed-text` |
+| llama.cpp (`llama-server`) | `http://localhost:8080/v1` | a second `llama-server -m nomic-embed-text-v1.5.Q8_0.gguf --embeddings --pooling mean --port 8091`, with `LOCAL_EMBEDDING_BASE_URL=http://localhost:8091/v1` |
+| vLLM | `http://localhost:8000/v1` (plus `LOCAL_API_KEY` if you started it with `--api-key`) | a second vLLM serving an embedding model |
+| LM Studio | `http://localhost:1234/v1` | load an embedding model in LM Studio |
+
+```bash
+DEFAULT_PROVIDER=local                 # unknown model names go to your server
+LOCAL_BASE_URL=http://localhost:11434/v1
+EMBEDDING_BACKEND=local                # semantic cache on an open-source embedding model
+LOCAL_EMBEDDING_MODEL=nomic-embed-text
+```
+
+From inside Docker Compose, reach a server on the host as `http://host.docker.internal:<port>/v1`.
+
+**How it behaves:**
+
+- **Model discovery.** At start-up the gateway reads the server's model list, so `/v1/models` shows your local models and each one routes to the server by name. Name them explicitly with `LOCAL_MODELS=llama3.2,qwen2.5:7b`, or use the `local/<model>` prefix for any model.
+- **Embedding size is detected.** Open-source embedding models have fixed sizes (768 for `nomic-embed-text`, 1024 for `mxbai-embed-large` and `bge-m3`). The gateway asks the model once at start-up and builds a vector index for that model, so switching models never mixes incomparable vectors.
+- **A threshold that keeps answers correct.** The default for open-source embeddings is **0.88**. With `nomic-embed-text`, rewordings of the same question scored 0.91 to 0.98, and the closest *different* questions ("capital of France" vs. "of Germany", "cancel" vs. "upgrade my subscription") scored at most 0.77. Loose paraphrases ("refund policy" vs. "can I get my money back", about 0.6) miss the cache rather than risk a wrong answer. Tune it with `SEMANTIC_THRESHOLD`.
+- **Savings are measured in time.** Local models cost $0 per token, so the dashboard's dollar savings stay at zero, while **tokens saved** and **latency saved** show what the cache spared your GPU. To put a price on GPU time, give your models one with `PRICING_JSON='{"llama3.2:3b": [0.05, 0.10]}'`.
+- **Reasoning models.** gpt-oss, Qwen3, DeepSeek-R1 and Gemma think before answering, and the thinking counts against `max_tokens`: with a small budget the answer can come back empty. `LOCAL_THINKING=off` (the llama.cpp profile's default) asks them to skip or shorten the thinking, using the `chat_template_kwargs` switches llama.cpp and vLLM understand. A request can still choose for itself with `reasoning_effort` or `chat_template_kwargs` (in the OpenAI SDK, `extra_body={"chat_template_kwargs": {"enable_thinking": True}}`); both are part of the cache key. Empty or cut-off answers are never cached.
+- **Servers that start later.** If a model server isn't up when the gateway starts, its models are looked up again on the next request (at most every 30 s), so there's no need to restart the gateway.
+
+Verified against real models through the official `openai` SDK:
+
+| Where | Models | First answer | Same question | Reworded |
+|---|---|---|---|---|
+| llama.cpp on an RX 7700 XT | Qwen3.6-35B-A3B (`coder`), Gemma (`chat`), gpt-oss-20b (`fast`); `nomic-embed-text-v1.5` embeddings | 0.7 to 10 s | under 10 ms | 20 ms (similarity 0.98 to 0.99) |
+| Ollama, CPU only | `qwen2.5:0.5b`, `nomic-embed-text` | 0.7 s | under 10 ms | 20 ms (similarity 0.98) |
+| Groq (hosted profile) | `openai/gpt-oss-20b`, offline embeddings | 0.4 s | 10 ms | 10 ms (similarity 0.89) |
+
+In every run, a different question ("capital of Germany", "sort a list" instead of "reverse a list") went to the model instead of the cache.
+
+## Using hosted models
 
 Set provider keys in `.env` and restart:
 
@@ -76,8 +148,9 @@ Set provider keys in `.env` and restart:
 | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`… | Anthropic with `ANTHROPIC_API_KEY` |
 | `openai/<anything>` | any OpenAI-compatible server. Set `OPENAI_BASE_URL` to Groq, OpenRouter, Together, vLLM or Ollama. |
 | `anthropic/<anything>` | Anthropic, with the model name passed through as-is |
+| a model your local server offers, or `local/<anything>` | `LOCAL_BASE_URL` (see [Open-source models](#open-source-models-no-api-keys)) |
 
-For neural instead of lexical cache matching, set `EMBEDDING_BACKEND=openai`. It uses `text-embedding-3-small` and a default threshold of 0.92.
+For neural instead of lexical cache matching, set `EMBEDDING_BACKEND=openai` (OpenAI's `text-embedding-3-small`, threshold 0.92) or `EMBEDDING_BACKEND=local` (an open-source model, threshold 0.88).
 
 ## API
 
@@ -128,20 +201,21 @@ A hit is accepted when `1 - dist >= SEMANTIC_THRESHOLD`. Only complete responses
 
 ### Embeddings without an API key
 
-The default `hash` embedder is a 512-dimensional signed feature-hashing model over word unigrams, word bigrams and character trigrams, with stop-word removal and light stemming. It needs no model download, so the whole system runs offline and in CI. It catches rewordings, reordering, filler words and casing. It does not catch synonyms: "summarise" vs. "summarize" scores about 0.70. For that, switch to `EMBEDDING_BACKEND=openai`. The embedder sits behind a two-method interface, so adding another backend is a small change.
+The default `hash` embedder is a 512-dimensional signed feature-hashing model over word unigrams, word bigrams and character trigrams, with stop-word removal and light stemming. It needs no model download, so the whole system runs offline and in CI. It catches rewordings, reordering, filler words and casing. It does not catch synonyms: "summarise" vs. "summarize" scores about 0.70. For that, switch to an open-source embedding model (`EMBEDDING_BACKEND=local`, still no API key) or to OpenAI's (`EMBEDDING_BACKEND=openai`).
 
 ## Testing
 
 ```bash
 docker run -d -p 6379:6379 redis:8           # tests use a real Redis (vector search can't be faked)
 pip install -r requirements-dev.txt
-pytest -q                                    # 45 tests
+pytest -q                                    # 68 tests
 ./scripts/e2e.sh                             # 21 end-to-end checks against the real Docker Compose stack
 ```
 
 * **Unit tests:** embedding quality (paraphrases above the threshold, different questions below it), cache-key normalisation, pricing and routing.
 * **Integration tests (real Redis):** exact and semantic hits, tenant isolation, context isolation (system prompt, model, temperature), cache-control headers, streaming and cached replays, rate limiting (including **25 concurrent requests against a 10 rpm limit, exactly 10 allowed**), quotas, metering accuracy, key revocation, upstream errors.
 * **Provider adapters:** OpenAI-compatible and Anthropic, tested against fake upstreams for request translation, SSE streaming and error mapping.
+* **Open-source models:** the keyless local provider, model discovery (including a server that starts after the gateway) and routing, hosted model ids that contain a slash, reasoning controls and `LOCAL_THINKING`, the local embedder (dimension detection, per-token vectors, clear errors), empty reasoning-model answers kept out of the cache, and a local model served and cached through the whole gateway.
 * **SDK compatibility:** the official `openai` client runs against the gateway, streaming included.
 * **End to end:** `scripts/e2e.sh` builds and starts the Compose stack, runs real HTTP traffic through it, restarts Redis and the gateway, and checks that keys and the vector index survive the restart (AOF).
 
@@ -175,11 +249,17 @@ All settings are environment variables. See [`.env.example`](.env.example).
 | `ADMIN_API_KEY` | *required* | Protects `/admin` |
 | `REDIS_URL` | `redis://redis:6379/0` | |
 | `DEFAULT_PROVIDER` | `mock` | Used for unrecognised model names |
-| `OPENAI_API_KEY`, `OPENAI_BASE_URL` | none, `https://api.openai.com/v1` | |
+| `OPENAI_API_KEY`, `OPENAI_BASE_URL` | none, `https://api.openai.com/v1` | Any hosted OpenAI-compatible API |
+| `OPENAI_MODELS` | read from the API (not for OpenAI itself) | Comma-separated model ids to list and route |
 | `ANTHROPIC_API_KEY` | none | |
+| `LOCAL_BASE_URL` | none | Your open-source model server (Ollama, llama.cpp, vLLM, LM Studio). Turns on the `local` provider. |
+| `LOCAL_API_KEY` | none | Only if that server requires a key |
+| `LOCAL_MODELS` | read from the server | Comma-separated model names to list and route |
+| `LOCAL_THINKING` | `default` | `off` asks local reasoning models not to think (a request can override) |
 | `CACHE_ENABLED`, `CACHE_TTL_SECONDS` | `true`, `86400` | |
-| `EMBEDDING_BACKEND` | `hash` | `hash` or `openai` |
-| `SEMANTIC_THRESHOLD` | `0.80` (hash) / `0.92` (openai) | |
+| `EMBEDDING_BACKEND` | `hash` | `hash`, `local` or `openai` |
+| `LOCAL_EMBEDDING_MODEL`, `LOCAL_EMBEDDING_BASE_URL` | `nomic-embed-text`, `LOCAL_BASE_URL` | The open-source embedding model, and its server if it's a separate one |
+| `SEMANTIC_THRESHOLD` | `0.80` (hash) / `0.88` (local) / `0.92` (openai) | |
 | `DEFAULT_RPM`, `DEFAULT_DAILY_TOKEN_LIMIT` | `60`, `500000` | For new tenants |
 | `MOCK_LATENCY_MS` | `800` | Simulated upstream latency |
 | `PRICING_JSON` | none | Override or extend model prices, e.g. `{"my-model": [0.5, 1.5]}` (USD per 1M input/output tokens) |
@@ -192,13 +272,17 @@ app/
   routes/chat.py     OpenAI-compatible endpoints: the request pipeline
   routes/admin.py    tenant / key / usage admin API
   cache.py           exact and semantic cache (Redis vector search)
-  embeddings.py      hash and OpenAI embedders
+  embeddings.py      hash, local (open-source) and OpenAI embedders
   ratelimit.py       Lua sliding window and daily quota
   usage.py           metering counters and event stream
   tenants.py         tenants and hashed API keys
-  providers/         mock, OpenAI-compatible, Anthropic, and the router
+  providers/         mock, OpenAI-compatible (hosted and local), Anthropic, and the router
   static/            dashboard (vanilla JS + SVG, no build step)
 tests/               pytest suite (real Redis)
+docker-compose.llamacpp.yml   uses a llama.cpp server on this machine, plus an embedding model
+docker-compose.ollama.yml     adds Ollama with open-source chat and embedding models
+.env.hosted.example           settings for a server without a GPU
+docs/USE_CASES.md    what it's for, with the configuration for each case
 scripts/e2e.sh       end-to-end test against Docker Compose
 scripts/demo_traffic.py
 ```

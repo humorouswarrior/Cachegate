@@ -15,6 +15,9 @@ services:
       # Compose reads these from your shell or from .env; the gateway refuses to start without an admin key.
       ADMIN_API_KEY: ${ADMIN_API_KEY:?Set ADMIN_API_KEY in .env (see .env.example)}
       MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-800}
+    # lets the gateway reach a model server on this machine, e.g. LOCAL_BASE_URL=http://host.docker.internal:8080/v1
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       redis:
         condition: service_healthy

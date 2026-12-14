@@ -93,6 +93,7 @@ async def chat_completions(
             headers=rl_headers,
         )
 
+    await state.router.refresh()
     provider, upstream_model = state.router.resolve(req.model)
     do_lookup, do_store = _cache_flags(x_cache_control)
     cache_on = state.settings.cache_enabled
@@ -161,7 +162,8 @@ async def chat_completions(
                 stream=req.stream,
             )
         )
-        if cache_on and do_store and c.finish_reason == "stop":
+        # only complete, non-empty answers: a reasoning model can spend its whole budget thinking and return nothing
+        if cache_on and do_store and c.finish_reason == "stop" and c.content.strip():
             entry = {
                 "content": c.content,
                 "finish_reason": c.finish_reason,
@@ -249,6 +251,7 @@ async def _live_stream(cid, req, provider, upstream_model, t0, finish, record_er
 
 @router.get("/models")
 async def list_models(_: AuthContext = Depends(require_tenant), state: AppState = Depends(get_state)):
+    await state.router.refresh()
     return {"object": "list", "data": state.router.models()}
 
 

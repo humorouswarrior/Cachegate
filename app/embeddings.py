@@ -1,12 +1,15 @@
 """Text embeddings for the semantic cache.
 
-Two backends:
+Three backends:
 
 * ``hash`` (default): a local, dependency-free embedder using signed feature hashing of
   word unigrams, word bigrams and character trigrams. It needs no model download or API
   key, so the gateway works fully offline. It captures lexical similarity (reworded or
   re-ordered prompts, typos, filler words) but not deep paraphrase.
 * ``openai``: calls an OpenAI-compatible ``/embeddings`` endpoint for neural embeddings.
+* ``local``: an open-source embedding model on your own server (Ollama's ``nomic-embed-text``,
+  ``mxbai-embed-large`` or ``bge-m3``, or a GGUF model served by ``llama-server --embeddings``).
+  Its vector size is read from the model at start-up.
 """
 
 from __future__ import annotations
@@ -83,22 +86,49 @@ class HashEmbedder:
 class OpenAIEmbedder:
     name = "openai"
 
-    def __init__(self, api_key: str, base_url: str, model: str, dim: int = 1536):
+    def __init__(self, api_key: str | None, base_url: str, model: str, dim: int = 1536):
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.dim = dim
         self._client = httpx.AsyncClient(timeout=30)
 
+    def _payload(self, text: str) -> dict:
+        return {"model": self.model, "input": text, "dimensions": self.dim}
+
     async def embed(self, text: str) -> np.ndarray:
-        resp = await self._client.post(
-            f"{self.base_url}/embeddings",
-            headers={"Authorization": f"Bearer {self.api_key}"},
-            json={"model": self.model, "input": text, "dimensions": self.dim},
-        )
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        resp = await self._client.post(f"{self.base_url}/embeddings", headers=headers, json=self._payload(text))
         resp.raise_for_status()
         vec = np.asarray(resp.json()["data"][0]["embedding"], dtype=np.float32)
+        if vec.ndim > 1:  # some servers return one vector per token when pooling is off; average them
+            vec = vec.mean(axis=0)
         return vec / (np.linalg.norm(vec) or 1.0)
+
+
+class LocalEmbedder(OpenAIEmbedder):
+    """An open-source embedding model behind an OpenAI-compatible /embeddings endpoint (no key needed).
+
+    Open models have a fixed vector size and most servers reject the ``dimensions`` parameter, so it is
+    not sent; ``probe()`` reads the size from the model once, before the vector index is created. The
+    model name is part of ``name`` so each embedding model gets its own index (vectors from different
+    models are not comparable)."""
+
+    def __init__(self, base_url: str, model: str, api_key: str | None = None):
+        super().__init__(api_key, base_url, model, dim=0)
+        self.name = "local-" + re.sub(r"[^a-z0-9]+", "-", model.lower()).strip("-")
+
+    def _payload(self, text: str) -> dict:
+        return {"model": self.model, "input": text}
+
+    async def probe(self) -> None:
+        try:
+            self.dim = int((await self.embed("dimension probe")).shape[0])
+        except (httpx.HTTPError, KeyError, ValueError, IndexError) as e:
+            raise RuntimeError(
+                f"EMBEDDING_BACKEND=local: could not get an embedding from {self.base_url} with model "
+                f"{self.model!r} ({e}). Start the server and pull the model, e.g. `ollama pull {self.model}`."
+            ) from e
 
 
 def cosine(a: np.ndarray, b: np.ndarray) -> float:

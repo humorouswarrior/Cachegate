@@ -1,0 +1,48 @@
+# Open-source models from a llama.cpp server already running on this machine (llama-server, or a router of
+# presets), plus an open-source embedding model for the semantic cache. No API keys, nothing leaves the machine.
+#   docker compose -f docker-compose.yml -f docker-compose.llamacpp.yml up -d --build --wait
+# LLAMACPP_URL: your llama-server (default http://127.0.0.1:8080/v1). Its models are discovered at start-up.
+#
+# llama-server usually listens on 127.0.0.1 only, so the gateway uses the host's network to reach it
+# (Linux). The embedding model runs on the CPU in its own small llama.cpp container: embedding one
+# question takes milliseconds, so it needs no GPU.
+services:
+  gateway:
+    network_mode: host
+    ports: !reset []
+    extra_hosts: !reset []
+    environment:
+      REDIS_URL: redis://127.0.0.1:${REDIS_PORT:-6379}/0
+      DEFAULT_PROVIDER: local
+      LOCAL_BASE_URL: ${LLAMACPP_URL:-http://127.0.0.1:8080/v1}
+      # reasoning models think less, so answers fit in max_tokens (a request can still ask for thinking)
+      LOCAL_THINKING: ${LOCAL_THINKING:-off}
+      EMBEDDING_BACKEND: local
+      LOCAL_EMBEDDING_MODEL: nomic-embed-text
+      LOCAL_EMBEDDING_BASE_URL: http://127.0.0.1:${EMBED_PORT:-8091}/v1
+    depends_on:
+      embed:
+        condition: service_healthy
+
+  redis:
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+
+  # nomic-embed-text v1.5 (768 dimensions, ~140 MB), downloaded from Hugging Face on first start
+  embed:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    command: ["-hf", "nomic-ai/nomic-embed-text-v1.5-GGUF:Q8_0", "--embeddings", "--pooling", "mean",
+              "--alias", "nomic-embed-text", "-c", "2048", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "127.0.0.1:${EMBED_PORT:-8091}:8080"
+    volumes:
+      - embed-models:/root/.cache/llama.cpp
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+    restart: unless-stopped
+
+volumes:
+  embed-models:

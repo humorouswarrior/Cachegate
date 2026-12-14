@@ -37,6 +37,10 @@ class ChatCompletionRequest(BaseModel):
     stream: bool = False
     user: str | None = None
     tools: list[Any] | None = None
+    # Reasoning controls, forwarded to OpenAI-compatible servers. reasoning_effort is OpenAI's own parameter;
+    # chat_template_kwargs is how llama.cpp and vLLM switch thinking off, e.g. {"enable_thinking": false}.
+    reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
+    chat_template_kwargs: dict[str, Any] | None = None
 
     @field_validator("tools")
     @classmethod

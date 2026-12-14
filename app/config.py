@@ -18,18 +18,36 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     # --- providers ---
-    default_provider: Literal["mock", "openai", "anthropic"] = "mock"
+    default_provider: Literal["mock", "openai", "anthropic", "local"] = "mock"
     openai_api_key: str | None = None
     openai_base_url: str = "https://api.openai.com/v1"
+    # Comma-separated model names to list and route to OPENAI_BASE_URL. When empty and the base URL isn't
+    # OpenAI's own (Groq, OpenRouter, Together...), they are read from that API at start-up.
+    openai_models: str = ""
     anthropic_api_key: str | None = None
+    # Open-source models on your own server: any OpenAI-compatible endpoint that needs no key, such as
+    # Ollama (http://localhost:11434/v1), llama.cpp's llama-server (http://localhost:8080/v1), vLLM or LM Studio.
+    local_base_url: str | None = None
+    local_api_key: str | None = None  # only if your server requires one (vLLM --api-key, a proxy)
+    # Comma-separated model names to list in /v1/models; when empty they are read from the server at start-up.
+    local_models: str = ""
+    # "off": ask local reasoning models (Qwen3, gpt-oss, DeepSeek-R1, Gemma) not to think, unless a request says
+    # otherwise. Their thinking counts against max_tokens and can leave no room for the answer.
+    local_thinking: Literal["default", "off"] = "default"
     upstream_timeout_seconds: float = 120.0
     mock_latency_ms: int = 800
 
     # --- semantic cache ---
     cache_enabled: bool = True
     cache_ttl_seconds: int = 60 * 60 * 24
-    embedding_backend: Literal["hash", "openai"] = "hash"
+    embedding_backend: Literal["hash", "openai", "local"] = "hash"
     embedding_model: str = "text-embedding-3-small"
+    # EMBEDDING_BACKEND=local: an open-source embedding model on the local server (LOCAL_BASE_URL),
+    # e.g. Ollama's nomic-embed-text, or a GGUF model served by llama-server --embeddings.
+    local_embedding_model: str = "nomic-embed-text"
+    # Where the embedding model runs, if not on LOCAL_BASE_URL (llama.cpp serves embeddings from a separate
+    # `llama-server --embeddings` process; Ollama serves both from one URL).
+    local_embedding_base_url: str | None = None
     # When unset, a sensible default for the chosen embedding backend is used.
     semantic_threshold: float | None = None
 
@@ -41,7 +59,15 @@ class Settings(BaseSettings):
     usage_retention_days: int = 90
     events_max_len: int = 1000
 
-    @field_validator("semantic_threshold", "openai_api_key", "anthropic_api_key", mode="before")
+    @field_validator(
+        "semantic_threshold",
+        "openai_api_key",
+        "anthropic_api_key",
+        "local_base_url",
+        "local_api_key",
+        "local_embedding_base_url",
+        mode="before",
+    )
     @classmethod
     def _blank_is_none(cls, v):
         return None if isinstance(v, str) and not v.strip() else v
@@ -50,8 +76,9 @@ class Settings(BaseSettings):
     def effective_semantic_threshold(self) -> float:
         if self.semantic_threshold is not None:
             return self.semantic_threshold
-        # Hash embeddings are lexical, so paraphrases score lower than with a neural model.
-        return 0.80 if self.embedding_backend == "hash" else 0.92
+        # Hash embeddings are lexical, so paraphrases score lower than with a neural model. Open-source embedding
+        # models spread scores less than OpenAI's, so their default sits a little lower.
+        return {"hash": 0.80, "openai": 0.92, "local": 0.88}[self.embedding_backend]
 
 
 @lru_cache
