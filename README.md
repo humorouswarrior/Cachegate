@@ -4,6 +4,8 @@
 
 **▶ [Try the live demo](https://cachegate.130-210-42-157.sslip.io/)**: click "Get a demo key", then ask a question twice, and reworded, in the playground. It runs on a free open-weight model (Qwen through Groq); the same code runs against open-source models on your own GPU.
 
+**New here?** [What it does](docs/WHAT-IT-DOES.md) explains it in plain language, and [How to use it](docs/HOW-TO-USE.md) walks through running and calling it.
+
 Point any OpenAI SDK at Cachegate instead of `api.openai.com`. Behind it can be OpenAI, Anthropic, any hosted OpenAI-compatible API, or **open-source models on your own hardware** (Ollama, llama.cpp, vLLM, LM Studio), with no API keys at all. Each customer (tenant) gets its own API key, rate limits and a token budget. Every request is metered in dollars. When a prompt is the same as, or close in meaning to, one the gateway has already answered, the cached answer comes back in a few milliseconds and the upstream call costs nothing.
 
 ![Tenant dashboard](docs/dashboard-dark.png)
@@ -68,7 +70,13 @@ for prompt in ["What is the capital of France?",       # MISS: goes to the provi
 
 Then open **http://localhost:8000/dashboard/** and sign in with the tenant key (your own usage) or the admin key (every tenant). Run `python3 scripts/demo_traffic.py --admin-key $ADMIN_API_KEY` to fill the dashboard with realistic traffic. Interactive API docs are at **/docs**.
 
-For what teams use it for (support bots, internal assistants, SaaS billing, private deployments, CI), with the configuration for each, see **[docs/USE_CASES.md](docs/USE_CASES.md)**.
+**Documentation:**
+
+| | |
+|---|---|
+| [What it does](docs/WHAT-IT-DOES.md) | the idea in plain language: the request pipeline, how the cache avoids wrong answers, tenants, limits, metering |
+| [How to use it](docs/HOW-TO-USE.md) | try the demo, run it (five set-ups), create keys, call it from Python / JS / curl, read the cache outcome, administer it, errors, troubleshooting |
+| [Use cases](docs/USE_CASES.md) | support bots, private AI, a shared GPU, SaaS billing, switching models, CI, traffic spikes, with the settings for each |
 
 ## Where to run it: three profiles
 
@@ -299,6 +307,8 @@ tests/               pytest suite (real Redis)
 docker-compose.llamacpp.yml   uses a llama.cpp server on this machine, plus an embedding model
 docker-compose.ollama.yml     adds Ollama with open-source chat and embedding models
 .env.hosted.example           settings for a server without a GPU
+docs/WHAT-IT-DOES.md what it does, in plain language
+docs/HOW-TO-USE.md   step-by-step usage, administration and troubleshooting
 docs/USE_CASES.md    what it's for, with the configuration for each case
 deploy/vm/           the public demo on a small VM behind Caddy
 scripts/e2e.sh       end-to-end test against Docker Compose
