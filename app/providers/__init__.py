@@ -86,7 +86,14 @@ class ProviderRouter:
             return self.providers["anthropic"], model
         return self.providers[self.default], model
 
-    def models(self) -> list[dict]:
+    def models(self, allowed: dict[str, None] | set[str] | None = None) -> list[dict]:
+        out = self._all_models()
+        if not allowed:
+            return out
+        order = list(allowed)  # keep the order the allowlist gives (the first is the default in the playground)
+        return sorted((m for m in out if m["id"] in allowed), key=lambda m: order.index(m["id"]))
+
+    def _all_models(self) -> list[dict]:
         from ..pricing import PRICES
 
         owner = {"mock": "mock", "gpt": "openai", "cla": "anthropic"}

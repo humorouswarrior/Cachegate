@@ -55,6 +55,24 @@ class Settings(BaseSettings):
     default_rpm: int = 60
     default_daily_token_limit: int = 500_000
 
+    # --- hosting controls ---
+    # Comma-separated model ids that may be called (and are listed); empty = every configured model.
+    allowed_models: str = ""
+    # Upstream tokens per UTC day across all tenants (cache hits are free and still served); 0 = no cap.
+    global_daily_token_limit: int = 0
+
+    # --- public demo: visitors get their own short-lived key from POST /demo/key ---
+    demo_signup: bool = False
+    demo_rpm: int = 10
+    demo_daily_token_limit: int = 20_000
+    demo_key_ttl_hours: int = 24
+    demo_keys_per_ip_per_day: int = 5
+
+    @property
+    def allowed_model_set(self) -> dict[str, None]:
+        """The allowlist as an ordered set (a dict keeps insertion order)."""
+        return dict.fromkeys(m.strip() for m in self.allowed_models.split(",") if m.strip())
+
     # --- metering ---
     usage_retention_days: int = 90
     events_max_len: int = 1000

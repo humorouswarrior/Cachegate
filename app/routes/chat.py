@@ -93,6 +93,15 @@ async def chat_completions(
             headers=rl_headers,
         )
 
+    allowed = state.settings.allowed_model_set
+    if allowed and req.model not in allowed:
+        raise APIError(
+            404,
+            f"The model `{req.model}` is not available here. Available: {', '.join(sorted(allowed))}.",
+            "invalid_request_error",
+            "model_not_found",
+            headers=rl_headers,
+        )
     await state.router.refresh()
     provider, upstream_model = state.router.resolve(req.model)
     do_lookup, do_store = _cache_flags(x_cache_control)
@@ -194,6 +203,19 @@ async def chat_completions(
 
     headers = {**rl_headers, "X-Cache": cache_status.upper()}
 
+    # 4. a cache miss calls the model: check the gateway-wide daily cap (protects a shared or free upstream quota)
+    cap = state.settings.global_daily_token_limit
+    if cap and await state.usage.upstream_tokens_today() >= cap:
+        await state.usage.record_rate_limited(tenant.id)
+        raise APIError(
+            429,
+            "This gateway has used its model budget for today. Questions it has already answered are still served "
+            "from the cache; new ones work again after midnight UTC.",
+            "rate_limit_error",
+            "global_quota_exceeded",
+            headers=headers,
+        )
+
     if req.stream:
         return StreamingResponse(
             _live_stream(cid, req, provider, upstream_model, t0, finish, record_error),
@@ -252,7 +274,7 @@ async def _live_stream(cid, req, provider, upstream_model, t0, finish, record_er
 @router.get("/models")
 async def list_models(_: AuthContext = Depends(require_tenant), state: AppState = Depends(get_state)):
     await state.router.refresh()
-    return {"object": "list", "data": state.router.models()}
+    return {"object": "list", "data": state.router.models(state.settings.allowed_model_set)}
 
 
 @router.get("/usage")

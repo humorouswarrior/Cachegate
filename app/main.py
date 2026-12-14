@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import Settings, get_settings
 from .deps import APIError
-from .routes import admin, chat
+from .routes import admin, chat, demo
 from .state import build_state
 from .usage import ALL, FLOAT_FIELDS, INT_FIELDS
 
@@ -61,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(chat.router)
     app.include_router(admin.router)
+    app.include_router(demo.router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz():
@@ -98,7 +99,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "default_provider": settings.default_provider,
             "semantic_threshold": settings.effective_semantic_threshold,
             "embedding_backend": settings.embedding_backend,
-            "models": [m["id"] for m in gw.router.models()],
+            "models": [m["id"] for m in gw.router.models(settings.allowed_model_set)],
+            "demo_signup": settings.demo_signup,
         }
 
     app.mount("/dashboard", StaticFiles(directory=STATIC, html=True), name="dashboard")

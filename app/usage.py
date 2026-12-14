@@ -83,6 +83,11 @@ class UsageMeter:
                 p.xadd(f"events:{scope}", fields, maxlen=self.max_len, approximate=True)
             await p.execute()
 
+    async def upstream_tokens_today(self) -> int:
+        """Tokens sent to and received from models today, across every tenant (cache hits excluded)."""
+        p, c = await self.r.hmget(f"usage:{ALL}:{utc_day()}", "prompt_tokens", "completion_tokens")
+        return int(p or 0) + int(c or 0)
+
     async def record_rate_limited(self, tenant_id: str) -> None:
         day = utc_day()
         async with self.r.pipeline(transaction=False) as p:

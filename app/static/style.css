@@ -141,3 +141,6 @@ td.num, th.num { text-align: right; }
 #tenants table { margin-top: .75rem; }
 .meter { height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; margin: .35rem 0 .9rem; }
 .meter > div { height: 100%; background: var(--series-1); border-radius: 4px; }
+
+.demo-signup { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.demo-signup code { word-break: break-all; }

@@ -2,6 +2,8 @@
 
 **An OpenAI-compatible LLM gateway that cuts AI API costs with semantic caching on Redis.**
 
+**▶ [Try the live demo](https://cachegate.130-210-42-157.sslip.io/)**: click "Get a demo key", then ask a question twice, and reworded, in the playground. It runs on a free open-weight model (Qwen through Groq); the same code runs against open-source models on your own GPU.
+
 Point any OpenAI SDK at Cachegate instead of `api.openai.com`. Behind it can be OpenAI, Anthropic, any hosted OpenAI-compatible API, or **open-source models on your own hardware** (Ollama, llama.cpp, vLLM, LM Studio), with no API keys at all. Each customer (tenant) gets its own API key, rate limits and a token budget. Every request is metered in dollars. When a prompt is the same as, or close in meaning to, one the gateway has already answered, the cached answer comes back in a few milliseconds and the upstream call costs nothing.
 
 ![Tenant dashboard](docs/dashboard-dark.png)
@@ -208,7 +210,7 @@ The default `hash` embedder is a 512-dimensional signed feature-hashing model ov
 ```bash
 docker run -d -p 6379:6379 redis:8           # tests use a real Redis (vector search can't be faked)
 pip install -r requirements-dev.txt
-pytest -q                                    # 68 tests
+pytest -q                                    # 75 tests
 ./scripts/e2e.sh                             # 21 end-to-end checks against the real Docker Compose stack
 ```
 
@@ -216,6 +218,7 @@ pytest -q                                    # 68 tests
 * **Integration tests (real Redis):** exact and semantic hits, tenant isolation, context isolation (system prompt, model, temperature), cache-control headers, streaming and cached replays, rate limiting (including **25 concurrent requests against a 10 rpm limit, exactly 10 allowed**), quotas, metering accuracy, key revocation, upstream errors.
 * **Provider adapters:** OpenAI-compatible and Anthropic, tested against fake upstreams for request translation, SSE streaming and error mapping.
 * **Open-source models:** the keyless local provider, model discovery (including a server that starts after the gateway) and routing, hosted model ids that contain a slash, reasoning controls and `LOCAL_THINKING`, the local embedder (dimension detection, per-token vectors, clear errors), empty reasoning-model answers kept out of the cache, and a local model served and cached through the whole gateway.
+* **Hosting controls:** demo keys (per-visitor isolation, sign-up limits that a forged header can't dodge, expiry with the cache), the model allowlist and its order, and the global cap still serving cached answers.
 * **SDK compatibility:** the official `openai` client runs against the gateway, streaming included.
 * **End to end:** `scripts/e2e.sh` builds and starts the Compose stack, runs real HTTP traffic through it, restarts Redis and the gateway, and checks that keys and the vector index survive the restart (AOF).
 
@@ -237,6 +240,16 @@ gateway.example.com {
     reverse_proxy localhost:8000
 }
 ```
+
+**Hosting a public demo.** These settings make the gateway safe to put on the internet with a free model quota behind it (the live demo uses them):
+
+| Setting | What it does |
+|---|---|
+| `DEMO_SIGNUP=true` | `POST /demo/key` (and a button on the dashboard) gives each visitor their own tenant and key, so their prompts, cache and usage are private. Limits: `DEMO_RPM` (10), `DEMO_DAILY_TOKEN_LIMIT` (20,000), `DEMO_KEYS_PER_IP_PER_DAY` (5). Demo tenants are deleted with their cache after `DEMO_KEY_TTL_HOURS` (24). |
+| `ALLOWED_MODELS` | Only these models can be called or are listed, so nobody can spend the quota on others |
+| `GLOBAL_DAILY_TOKEN_LIMIT` | Upstream tokens per day across everyone. Past it, cached answers are still served; new questions get a `429` until midnight UTC. |
+
+`deploy/vm/` deploys it next to other demos on one small VM with Caddy: `CLOUD_KEY_FILE=~/.config/groq_key deploy/vm/deploy.sh ubuntu@<ip>`. The admin API and `/metrics` aren't exposed publicly there; use an SSH tunnel to `127.0.0.1:8090`.
 
 To use a managed Redis, set `REDIS_URL`. It must be Redis 8+ or Redis Stack, which include the query engine used for vector search. Gateway replicas are stateless, so you can scale them horizontally. Rate limits and caches are shared through Redis.
 
@@ -261,6 +274,9 @@ All settings are environment variables. See [`.env.example`](.env.example).
 | `LOCAL_EMBEDDING_MODEL`, `LOCAL_EMBEDDING_BASE_URL` | `nomic-embed-text`, `LOCAL_BASE_URL` | The open-source embedding model, and its server if it's a separate one |
 | `SEMANTIC_THRESHOLD` | `0.80` (hash) / `0.88` (local) / `0.92` (openai) | |
 | `DEFAULT_RPM`, `DEFAULT_DAILY_TOKEN_LIMIT` | `60`, `500000` | For new tenants |
+| `ALLOWED_MODELS` | all | Comma-separated model ids that may be called and are listed |
+| `GLOBAL_DAILY_TOKEN_LIMIT` | `0` (off) | Upstream tokens per UTC day across all tenants; cache hits are still served |
+| `DEMO_SIGNUP` and `DEMO_*` | off | Public demo keys (see [Deploying](#deploying)) |
 | `MOCK_LATENCY_MS` | `800` | Simulated upstream latency |
 | `PRICING_JSON` | none | Override or extend model prices, e.g. `{"my-model": [0.5, 1.5]}` (USD per 1M input/output tokens) |
 
@@ -271,6 +287,7 @@ app/
   main.py            app factory, error envelope, ops endpoints, static dashboard
   routes/chat.py     OpenAI-compatible endpoints: the request pipeline
   routes/admin.py    tenant / key / usage admin API
+  routes/demo.py     public demo keys
   cache.py           exact and semantic cache (Redis vector search)
   embeddings.py      hash, local (open-source) and OpenAI embedders
   ratelimit.py       Lua sliding window and daily quota
@@ -283,6 +300,7 @@ docker-compose.llamacpp.yml   uses a llama.cpp server on this machine, plus an e
 docker-compose.ollama.yml     adds Ollama with open-source chat and embedding models
 .env.hosted.example           settings for a server without a GPU
 docs/USE_CASES.md    what it's for, with the configuration for each case
+deploy/vm/           the public demo on a small VM behind Caddy
 scripts/e2e.sh       end-to-end test against Docker Compose
 scripts/demo_traffic.py
 ```

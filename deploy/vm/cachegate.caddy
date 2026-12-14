@@ -1,0 +1,18 @@
+# HTTPS for the Cachegate demo (SITE is replaced by deploy.sh, e.g. cachegate.203-0-113-7.sslip.io).
+# Caddy appends the visitor's address to X-Forwarded-For: the hop the demo sign-up limit trusts.
+SITE {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	request_body {
+		max_size 256KB
+	}
+	# administration and metrics stay private (SSH tunnel to 127.0.0.1:8090)
+	@private path /admin /admin/* /metrics
+	respond @private "Not found" 404
+	reverse_proxy cachegate:8000
+}

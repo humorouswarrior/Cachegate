@@ -65,6 +65,33 @@ async function login(key) {
   state.timer = setInterval(refresh, 5000);
 }
 $("#login-form").onsubmit = (e) => { e.preventDefault(); login($("#key").value); };
+
+// ---------- public demo: a visitor's own short-lived key ----------
+fetch("/api/config").then((r) => r.json()).then((cfg) => {
+  if (cfg.demo_signup) $("#demo-signup").classList.remove("hidden");
+}).catch(() => {});
+$("#demo-btn").onclick = async () => {
+  $("#demo-btn").disabled = true;
+  try {
+    const res = await fetch("/demo/key", { method: "POST" });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body?.error?.message || res.statusText);
+    $("#demo-key").innerHTML =
+      `<p>Your key (valid ${esc(body.expires_in_hours)} hours; ${esc(body.rpm)} requests/minute, ` +
+      `${fmtInt(body.daily_token_limit)} tokens/day). Keep it to use the API too:</p>` +
+      `<code>${esc(body.api_key)}</code>` +
+      `<p class="muted">Models: ${body.models.map(esc).join(", ")}. Ask the same question twice, ` +
+      `then reworded, in the playground below and watch the cache.</p>`;
+    $("#demo-key").classList.remove("hidden");
+    await login(body.api_key);
+    $("#login").classList.remove("hidden");
+    $("#login-form").classList.add("hidden");
+    $("#demo-btn").classList.add("hidden");
+  } catch (e) {
+    $("#login-error").textContent = e.message;
+    $("#demo-btn").disabled = false;
+  }
+};
 $("#logout").onclick = () => { sessionStorage.removeItem("cg_key"); location.reload(); };
 $("#range").onchange = () => refresh();
 

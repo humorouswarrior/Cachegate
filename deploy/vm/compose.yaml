@@ -1,0 +1,51 @@
+# The public demo on a small VM that already runs Caddy on the Docker network `vm_default`
+# (as the Cred demo does). deploy.sh writes .env (mode 600) and the Caddy site, then runs:
+#   docker compose up -d --wait
+# Admin endpoints are not public (Caddy refuses them); reach them through an SSH tunnel to 127.0.0.1:8090.
+name: cachegate
+
+services:
+  gateway:
+    image: cachegate:deploy                  # built on your machine and streamed to the VM (deploy.sh)
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      WEB_CONCURRENCY: "1"                   # one worker: a 1 GB VM
+    ports:
+      - "127.0.0.1:8090:8000"                # for the admin tunnel only
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 256m
+    user: "10001"
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    networks:
+      default:
+      vm: {aliases: [cachegate]}
+
+  redis:
+    image: redis:8
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "96mb", "--maxmemory-policy", "volatile-lru"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    mem_limit: 160m
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  redis-data:
+
+networks:
+  vm:
+    external: true
+    name: vm_default
