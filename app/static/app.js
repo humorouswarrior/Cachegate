@@ -87,6 +87,8 @@ $("#demo-btn").onclick = async () => {
     $("#login").classList.remove("hidden");
     $("#login-form").classList.add("hidden");
     $("#demo-btn").classList.add("hidden");
+    $("#login h1").textContent = "Your demo key";
+    document.querySelectorAll("#login > p.muted, #demo-signup > p.muted").forEach((el) => el.classList.add("hidden"));
   } catch (e) {
     $("#login-error").textContent = e.message;
     $("#demo-btn").disabled = false;
